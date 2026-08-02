@@ -280,6 +280,35 @@ html, body {
 }
 .filter-clear { font-size:12px; color:var(--text3); cursor:pointer; background:none; border:none; }
 
+/* 基本面摘要卡片（模态框内） */
+.fund-summary-card {
+  margin: 4px 0 10px; padding: 12px 14px;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px; color: var(--text2);
+}
+.fund-summary-card.empty { text-align:center; color:var(--text3); }
+.fund-summary-header {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-bottom: 8px; font-size: 11px; color: var(--text3);
+}
+.fund-summary-rows { display:flex; flex-direction:column; gap:5px; margin-bottom:8px; }
+.fund-summary-row { display:flex; align-items:center; gap:6px; }
+.fund-summary-row .fs-label { color:var(--text3); flex-shrink:0; }
+.fund-summary-row .fs-value { font-weight:600; color:var(--text); }
+.fund-summary-actions { display:flex; gap:6px; justify-content:flex-end; }
+
+/* 基本面摘要区块（交易列表卡片内） */
+.trade-fund-section {
+  width:100%; margin-top: 8px; padding: 8px 10px;
+  background: var(--bg); border-radius: var(--radius-sm);
+  font-size: 11px; color: var(--text2); line-height:1.5;
+}
+.trade-fund-section .tfs-title {
+  font-size: 10px; color: var(--text3); font-weight:600;
+  margin-bottom: 4px; text-transform:uppercase; letter-spacing:.5px;
+}
+
 .page-header { display:flex; justify-content:space-between; align-items:center; padding: 0 20px 12px; }
 
 /* 桌面端 */
@@ -525,7 +554,13 @@ function renderTradesPage(c) {
       const pc = parseFloat(d.pnl)>=0?'var(--green)':'var(--red)';
       const ps = parseFloat(d.pnl)>=0?`+${d.pnl}`:d.pnl;
       const dc = d.direction==='多'?'var(--green)':'var(--red)';
-      html += `<div class="list-card" onclick="showModal('tradingLog','${d.id}')">
+      // 历史基本面（场景3）
+      const fundSum = getFundSummary(d.variety, d.date);
+      const fundHtml = fundSum ? `<div class="trade-fund-section" onclick="event.stopPropagation()">
+        <div class="tfs-title">📊 当时基本面 (${fundSum.updateDate})</div>
+        <div>${fundSum.inventoryStatus} · 供需${fundSum.supplyDemand} · ${fundSum.coreLogic}</div>
+      </div>` : '';
+      html += `<div class="list-card" style="flex-wrap:wrap" onclick="showModal('tradingLog','${d.id}')">
         <div class="list-icon amber">📋</div>
         <div class="list-info">
           <div class="list-name">${d.variety||'?'} <span style="color:${dc};font-size:12px">${d.direction||'?'}</span></div>
@@ -533,6 +568,7 @@ function renderTradesPage(c) {
         </div>
         <div class="list-right"><div class="val" style="color:${pc}">${ps}</div><div class="sub">开${d.openPrice||'-'} 平${d.closePrice||'-'}</div></div>
         <div class="list-arrow">›</div>
+        ${fundHtml}
       </div>`;
     });
   }
@@ -772,8 +808,11 @@ function renderFundPage(c) {
   </div>`;
 
   // 筛选
+  // 检查预设品种筛选（从跳转传入）
+  let presetV = window._fundFilterVariety || '';
+  if (presetV) { window._fundFilterVariety = null; }
   html += `<div class="filters">
-    <select class="filter-select" id="fund-filter-variety" onchange="renderFundPage(document.getElementById('main-scroll'))"><option value="">全部品种</option><option value="纯碱">纯碱</option><option value="甲醇">甲醇</option></select>
+    <select class="filter-select" id="fund-filter-variety" onchange="renderFundPage(document.getElementById('main-scroll'))"><option value="">全部品种</option><option value="纯碱" ${presetV==='纯碱'?'selected':''}>纯碱</option><option value="甲醇" ${presetV==='甲醇'?'selected':''}>甲醇</option></select>
     <select class="filter-select" id="fund-filter-category" onchange="renderFundPage(document.getElementById('main-scroll'))"><option value="">全部分类</option><option value="供需数据">供需数据</option><option value="开工率">开工率</option><option value="库存">库存</option><option value="进出口">进出口</option><option value="现货价格">现货价格</option><option value="产业资讯">产业资讯</option></select>
     <button class="filter-clear" onclick="document.getElementById('fund-filter-variety').value='';document.getElementById('fund-filter-category').value='';renderFundPage(document.getElementById('main-scroll'))">清除</button>
   </div>`;
@@ -1064,11 +1103,161 @@ function extractKeywords(texts) {
   return Object.entries(wordCount).filter(([w,c])=>c>=2).map(([word,count])=>({word,count})).sort((a,b)=>b.count-a.count).slice(0,12);
 }
 
+// ===== 小红书4周日更体系 =====
+const XHS_SYSTEM = {
+  startDate: '2026-08-02',
+  endDate: '2026-08-31',
+  weekLabels: ['第1周·起量','第2周·优化','第3周·A/B测试','第4周·冲刺涨粉'],
+  // 周一~周六发布类型：4篇实盘 + 1篇科普 + 1篇周复盘（周六=周复盘）
+  dayTypeMap: { 1:'实盘日记', 2:'实盘日记', 3:'实盘日记', 4:'实盘日记', 5:'降维科普', 6:'周复盘' },
+  // 周日休息
+  publishTime: '18:00',
+  goldenHours: '19:00-21:00',
+
+  // 标签库
+  tagSets: {
+    '实盘日记': '#期货实盘 #期货交易 #我的交易日记 #期货小白 #纯碱 #甲醇',
+    '降维科普': '#期货入门 #期货知识 #期货科普 #交易干货 #期货小白必看',
+    '周复盘':   '#期货复盘 #交易总结 #期货心得 #交易成长 #周复盘'
+  },
+
+  // 文案模板
+  templates: {
+    '实盘日记': (ctx) => {
+      const { date, variety, direction, openPrice, closePrice, pnl, pnlSign, mindset } = ctx;
+      return `📅 ${date} 实盘日记
+
+今天${variety}行情${direction==='多'?'偏多':'偏空'}，我做了${direction}单
+
+开仓 ${openPrice || '—'} / 平仓 ${closePrice || '—'}
+
+💰 盈亏：${pnlSign}${pnl || '0'}元
+💭 感悟：${mindset || '今天没啥特别的，按计划执行'}
+
+期货路上，不贪不惧，慢慢来
+
+你今天的操作怎么样？评论区聊聊 👇
+
+---
+⚠️ 个人交易记录分享，不构成任何投资建议`;
+    },
+    '降维科普': (ctx) => {
+      const { topic } = ctx;
+      return `📚 期货小课堂
+
+今天聊聊：${topic || '期货基础概念'}
+
+一句话说清楚 👇
+（这里用大白话解释一个专业概念，让完全不懂期货的人也能看懂）
+
+🔑 记住这个重点：
+（标注最核心的一个知识点）
+
+📌 收藏起来慢慢看，新人必读！
+
+你还想了解期货的什么？评论区告诉我～
+
+---
+⚠️ 个人学习分享，不构成投资建议`;
+    },
+    '周复盘': (ctx) => {
+      const { weekLabel, totalPnl, pnlSign, winRate, tradeCount, lessons } = ctx;
+      return `📊 ${weekLabel || '本周'}复盘
+
+这周一共做了${tradeCount || '?'}笔交易
+胜率 ${winRate || '?'}%
+总盈亏 ${pnlSign}${totalPnl || '0'}元
+
+😌 心态变化：
+（这周心态怎么样？有没有上头的时候？）
+
+💣 踩过的坑：
+${lessons || '1. \n2. \n3. '}
+
+📝 下周计划：
+（下周打算怎么调整？）
+
+交易是一场马拉松，慢慢来比较快 🏃
+
+这周你做得怎么样？评论区说说～
+
+---
+⚠️ 个人复盘分享，不构成投资建议`;
+    }
+  },
+
+  // 质检清单
+  checkList: [
+    '✅ 标题前置关键词',
+    '✅ 正文埋搜索词',
+    '✅ 文末带互动提问',
+    '✅ 隐私全部打码',
+    '✅ 零喊单零投资建议',
+    '✅ 标签精准匹配'
+  ],
+
+  // 合规声明
+  disclaimer: '⚠️ 个人交易记录分享，不构成任何投资建议'
+};
+
+// 获取当前日期在4周体系中的位置
+function getDayInfo(dateStr) {
+  const d = dateStr ? new Date(dateStr + 'T00:00:00+08:00') : new Date();
+  const start = new Date(XHS_SYSTEM.startDate + 'T00:00:00+08:00');
+  const end = new Date(XHS_SYSTEM.endDate + 'T00:00:00+08:00');
+  const today = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dayOfWeek = d.getDay(); // 0=周日, 1=周一...
+  if (today < start || today > end) return null;
+  const diffDays = Math.floor((today - start) / (1000*60*60*24));
+  const weekNum = Math.floor(diffDays / 7); // 0-based
+  return {
+    date: d.toISOString().slice(0,10),
+    dayOfWeek,
+    weekNum,
+    weekLabel: XHS_SYSTEM.weekLabels[weekNum] || `第${weekNum+1}周`,
+    isRest: dayOfWeek === 0,
+    contentType: dayOfWeek === 0 ? '休息' : XHS_SYSTEM.dayTypeMap[dayOfWeek] || '实盘日记',
+    publishTime: XHS_SYSTEM.publishTime,
+    goldenHours: XHS_SYSTEM.goldenHours
+  };
+}
+
+// 智能生成文案（根据日期自动匹配模板）
+function generateXhsCopy(dateStr, extraCtx) {
+  const dayInfo = getDayInfo(dateStr);
+  if (!dayInfo) return { error: '不在4周计划范围内（8.3-8.31）' };
+  if (dayInfo.isRest) return { error: '周日休息，不发文～' };
+  const tmpl = XHS_SYSTEM.templates[dayInfo.contentType];
+  if (!tmpl) return { error: '未知内容类型' };
+  const ctx = {
+    date: dayInfo.date,
+    weekLabel: dayInfo.weekLabel,
+    publishTime: dayInfo.publishTime,
+    goldenHours: dayInfo.goldenHours,
+    ...(extraCtx || {})
+  };
+  const copy = tmpl(ctx);
+  return {
+    date: dayInfo.date,
+    type: dayInfo.contentType,
+    weekLabel: dayInfo.weekLabel,
+    tags: XHS_SYSTEM.tagSets[dayInfo.contentType] || '',
+    copy,
+    checkList: XHS_SYSTEM.checkList,
+    publishTime: dayInfo.publishTime,
+    goldenHours: dayInfo.goldenHours
+  };
+}
+
 // ===== 智能选题推荐 =====
 function generateSmartTopics() {
   const suggestions = [];
   const mistakes = data.mistakes;
   const trades = data.tradingLog;
+
+  // 今日周历信息
+  const todayInfo = getDayInfo(null);
+  const todayLabel = todayInfo ? `${todayInfo.weekLabel} · ${todayInfo.contentType}` : '';
 
   // 错误类型统计
   const typeCount = {}, typeLoss = {};
@@ -1140,15 +1329,40 @@ function generateSmartTopics() {
 
 function renderSmartTopics() {
   const suggestions = generateSmartTopics();
-  if(!suggestions.length) return '';
+
+  // 周历信息面板
+  const todayInfo = getDayInfo(null);
+  let weekPanelHtml = '';
+  if (todayInfo) {
+    const ctColor = todayInfo.isRest ? 'var(--text3)' : todayInfo.contentType==='实盘日记'?'var(--accent)':todayInfo.contentType==='降维科普'?'var(--blue)':'var(--green)';
+    weekPanelHtml = `<div class="quick-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:14px;font-weight:700">📅 ${todayInfo.weekLabel}</span>
+        <span style="font-size:11px;color:${ctColor};font-weight:600">${todayInfo.isRest?'🌴 周日休息':todayInfo.contentType}</span>
+      </div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">
+        ${['一','二','三','四','五','六','日'].map((d,i)=>{
+          const dt = XHS_SYSTEM.dayTypeMap[i+1] || '休息';
+          const isToday = todayInfo.dayOfWeek === (i+1) || (i===6 && todayInfo.dayOfWeek===0);
+          const bg = isToday ? 'var(--accent)' : 'var(--bg)';
+          const tc = isToday ? '#fff' : dt==='休息'?'var(--text3)':'var(--text2)';
+          const label = dt==='实盘日记'?'📝':dt==='降维科普'?'📚':dt==='周复盘'?'📊':'🌴';
+          return `<span style="flex:1;text-align:center;padding:6px 2px;border-radius:8px;background:${bg};color:${tc};font-size:10px;font-weight:${isToday?'700':'400'}">${label}<br>${d}</span>`;
+        }).join('')}
+      </div>
+      ${!todayInfo.isRest?`<div style="margin-top:8px;font-size:11px;color:var(--text3)">⏰ 发布: ${todayInfo.publishTime} · 💬 回复: ${todayInfo.goldenHours}</div>`:''}
+    </div>`;
+  }
+
+  if (!suggestions.length) return weekPanelHtml;
 
   // 检查已存在的选题标题
   const existingTitles = new Set(data.topics.map(d=>d.title));
 
-  let html = `<div class="quick-panel" style="border:1.5px solid var(--accent)">
+  let html = weekPanelHtml + `<div class="quick-panel" style="border:1.5px solid var(--accent)">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <span style="font-size:14px;font-weight:700">🤖 智能选题推荐</span>
-      <span style="font-size:11px;color:var(--text3)">基于你的交易记录自动生成</span>
+      <span style="font-size:11px;color:var(--text3)">基于交易记录自动生成</span>
     </div>`;
 
   suggestions.forEach(s => {
@@ -1175,6 +1389,123 @@ function adoptTopic(category, title) {
   });
   sv(data);
   render();
+}
+
+// ===== 智能文案生成 =====
+let _genCopyCache = null;
+
+function genAndShowCopy() {
+  const dayInfo = getDayInfo(null);
+  if (!dayInfo || dayInfo.isRest) return;
+  // 收集上下文数据
+  const trades = [...data.tradingLog].sort((a,b)=>b.date.localeCompare(a.date));
+  const latestTrade = trades[0];
+  const weekStart = new Date();
+  weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1);
+  const weekStr = weekStart.toISOString().slice(0,10);
+  const weekTrades = trades.filter(t => t.date >= weekStr);
+  const weekPnl = weekTrades.reduce((s,t)=>s+(parseFloat(t.pnl)||0), 0);
+  const weekWin = weekTrades.filter(t=>parseFloat(t.pnl)>0).length;
+  const weekTotal = weekTrades.filter(t=>t.status==='已平仓').length;
+  const wr = weekTotal>0?(weekWin/weekTotal*100).toFixed(1):'0.0';
+  const pnlSign = weekPnl>=0?'+':'';
+
+  const mistakes = data.mistakes.sort((a,b)=>b.date.localeCompare(a.date));
+  const weekMistakes = mistakes.filter(m=>m.date>=weekStr);
+  const lessons = weekMistakes.length ? weekMistakes.map((m,i)=>`${i+1}. ${m.variety||''}${m.type||''}：${(m.description||'').slice(0,30)}`).join('\n') : '1. \n2. \n3. ';
+
+  const ctx = {
+    date: dayInfo.date,
+    weekLabel: dayInfo.weekLabel,
+    variety: latestTrade ? (latestTrade.variety||'甲醇') : '甲醇',
+    direction: latestTrade ? (latestTrade.direction||'多') : '多',
+    openPrice: latestTrade ? (latestTrade.openPrice||'') : '',
+    closePrice: latestTrade ? (latestTrade.closePrice||'') : '',
+    pnl: latestTrade ? (Math.abs(parseFloat(latestTrade.pnl)||0)).toFixed(0) : '0',
+    pnlSign: latestTrade && parseFloat(latestTrade.pnl)>=0 ? '+' : '',
+    mindset: latestTrade ? (latestTrade.mindset||'').slice(0,50) : '',
+    totalPnl: Math.abs(weekPnl).toFixed(0),
+    pnlSign,
+    winRate: wr,
+    tradeCount: weekTrades.length,
+    lessons,
+    topic: '期货基础'
+  };
+
+  const result = generateXhsCopy(dayInfo.date, ctx);
+  if (result.error) { alert(result.error); return; }
+
+  _genCopyCache = result;
+  const preview = document.getElementById('copy-preview');
+  const actions = document.getElementById('copy-actions');
+  if (preview) {
+    preview.textContent = result.copy;
+    preview.style.display = '';
+    preview.style.whiteSpace = 'pre-wrap';
+  }
+  if (actions) actions.style.display = 'flex';
+}
+
+function showGenPreview(type) {
+  const dayInfo = getDayInfo(null);
+  const ctx = {
+    date: dayInfo ? dayInfo.date : new Date().toISOString().slice(0,10),
+    weekLabel: dayInfo ? dayInfo.weekLabel : '',
+    variety: '甲醇', direction: '多', openPrice: '—', closePrice: '—',
+    pnl: '0', pnlSign: '', mindset: '',
+    totalPnl: '0', winRate: '?', tradeCount: '?',
+    lessons: '1. \n2. \n3. ',
+    topic: '期货基础概念'
+  };
+  const result = generateXhsCopy(dayInfo ? dayInfo.date : null, ctx);
+  if (result.error) { alert(result.error); return; }
+  // Override type
+  const tmpl = XHS_SYSTEM.templates[type];
+  if (tmpl) {
+    const altCtx = {...ctx, ...result};
+    result.copy = tmpl(altCtx);
+    result.type = type;
+    result.tags = XHS_SYSTEM.tagSets[type] || '';
+  }
+  _genCopyCache = result;
+  const preview = document.getElementById('copy-preview');
+  const actions = document.getElementById('copy-actions');
+  if (preview) {
+    preview.textContent = result.copy;
+    preview.style.display = '';
+  }
+  if (actions) actions.style.display = 'flex';
+}
+
+function copyGenText() {
+  if (!_genCopyCache) return;
+  navigator.clipboard.writeText(_genCopyCache.copy).then(() => {
+    alert('已复制到剪贴板！');
+  }).catch(() => {
+    // Fallback for mobile
+    const ta = document.createElement('textarea');
+    ta.value = _genCopyCache.copy;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    alert('已复制到剪贴板！');
+  });
+}
+
+function saveGenToNotes() {
+  if (!_genCopyCache) return;
+  data.notes.push({
+    id: Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+    date: _genCopyCache.date,
+    type: _genCopyCache.type==='实盘日记'?'复盘正文':_genCopyCache.type==='降维科普'?'复盘正文':_genCopyCache.type==='周复盘'?'复盘正文':'复盘正文',
+    title: `${_genCopyCache.date} ${_genCopyCache.type}`,
+    content: _genCopyCache.copy,
+    relatedTopic: _genCopyCache.tags || ''
+  });
+  sv(data);
+  render();
+  alert('文案已保存！');
 }
 
 // ===== 运营页 =====
@@ -1215,6 +1546,27 @@ function renderOpsPage(c) {
   }
 
   // 文案存档
+  // 智能文案生成面板
+  const todayInfo2 = getDayInfo(null);
+  if (todayInfo2 && !todayInfo2.isRest) {
+    html += `<div class="quick-panel" style="border:1.5px solid var(--blue);margin-top:16px" id="copy-gen-panel">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <span style="font-size:14px;font-weight:700">✍️ 智能生成文案</span>
+        <span style="font-size:11px;color:var(--text3)">${todayInfo2.contentType} · ${todayInfo2.date}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        <button class="btn btn-sm btn-primary" onclick="genAndShowCopy()">📝 生成${todayInfo2.contentType}文案</button>
+        <button class="btn btn-sm" onclick="showGenPreview('实盘日记')">📋 实盘模板</button>
+        <button class="btn btn-sm" onclick="showGenPreview('降维科普')">📚 科普模板</button>
+        <button class="btn btn-sm" onclick="showGenPreview('周复盘')">📊 周复盘模板</button>
+      </div>
+      <div id="copy-preview" style="display:none;margin-top:8px;padding:12px;background:var(--bg);border-radius:var(--radius-sm);font-size:13px;line-height:1.8;white-space:pre-wrap;max-height:400px;overflow-y:auto;color:var(--text)"></div>
+      <div id="copy-actions" style="display:none;margin-top:8px;display:none;gap:6px;justify-content:flex-end">
+        <button class="btn btn-sm" onclick="copyGenText()">📋 复制全文</button>
+        <button class="btn btn-sm btn-primary" onclick="saveGenToNotes()">💾 存为文案</button>
+      </div>
+    </div>`;
+  }
   html += `<div style="margin-top:16px"></div><div class="page-header"><div><div style="font-size:18px;font-weight:700">文案存档</div></div><button class="btn-add" onclick="showModal('notes')">+ 新增</button></div>`;
   html += `<div class="filters">
     <select class="filter-select" id="notes-filter" onchange="render()"><option value="">全部</option><option value="复盘正文">复盘正文</option><option value="评论区话术">评论区话术</option><option value="风险提示">风险提示</option></select>
@@ -1238,7 +1590,37 @@ function renderOpsPage(c) {
   }
 
   // 发布计划
-  html += `<div style="margin-top:16px"></div><div class="page-header"><div><div style="font-size:18px;font-weight:700">发布计划</div></div><button class="btn-add" onclick="showModal('schedule')">+ 新增</button></div>`;
+  // 本周日历视图
+  const weekInfo = getDayInfo(null);
+  if (weekInfo) {
+    html += `<div class="quick-panel" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <span style="font-size:14px;font-weight:700">📅 本周发布日历</span>
+        <span style="font-size:11px;color:var(--text3)">${weekInfo.weekLabel}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center">
+        ${['一','二','三','四','五','六','日'].map((d,i)=>{
+          const dt = XHS_SYSTEM.dayTypeMap[i+1] || '休息';
+          const isToday = weekInfo.dayOfWeek === (i+1) || (i===6 && weekInfo.dayOfWeek===0);
+          const hasPlan = data.schedule.some(s => {
+            const pd = (s.plannedDate||'').slice(0,10);
+            const wd = new Date(weekInfo.date);
+            wd.setDate(wd.getDate() - weekInfo.dayOfWeek + (i+1));
+            return pd === wd.toISOString().slice(0,10);
+          });
+          const bg = isToday ? 'var(--accent)' : hasPlan ? 'var(--green)' : 'var(--bg)';
+          const tc = isToday ? '#fff' : dt==='休息'?'var(--text3)':'var(--text2)';
+          const icon = dt==='实盘日记'?'📝':dt==='降维科普'?'📚':dt==='周复盘'?'📊':'🌴';
+          return `<div style="padding:6px 2px;border-radius:8px;background:${bg};color:${tc};font-size:10px">
+            <div style="font-size:14px">${icon}</div><div>${d}</div>
+            <div style="font-size:8px;opacity:.7">${hasPlan?'已排':'—'}</div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  html += `<div class="page-header"><div><div style="font-size:18px;font-weight:700">发布计划</div></div><button class="btn-add" onclick="showModal('schedule')">+ 新增</button></div>`;
   let sl = data.schedule.sort((a,b)=>b.plannedDate?.localeCompare(a.plannedDate||''));
   if (!sl.length) {
     html += `<div class="empty-state"><div class="empty-icon">📅</div><div class="empty-title">暂无计划</div></div>`;
@@ -1464,6 +1846,139 @@ function del(type, id) {
   sv(data); render();
 }
 
+// ===== 基本面联动 =====
+function getFundSummary(variety, targetDate) {
+  let records = (data.fundamentals||[]).filter(d => d.variety === variety);
+  if (!records.length) return null;
+  let relevantRecords;
+  if (targetDate) {
+    relevantRecords = records.filter(d => d.date <= targetDate).sort((a,b) => b.date.localeCompare(a.date));
+    if (!relevantRecords.length) relevantRecords = records.sort((a,b) => b.date.localeCompare(a.date));
+  } else {
+    relevantRecords = records.sort((a,b) => b.date.localeCompare(a.date));
+  }
+  const latest = relevantRecords[0];
+  const updateDate = latest.date;
+  const recentRecords = relevantRecords.slice(0,3);
+  const allKVs = {};
+  recentRecords.forEach(r => {
+    (r.content||'').split('；').filter(x => x.trim()).forEach(p => {
+      const idx = p.indexOf(':');
+      if (idx > 0) {
+        const key = p.slice(0,idx).trim();
+        const val = p.slice(idx+1).trim();
+        const numMatch = val.match(/-?[\d.]+/);
+        allKVs[key] = { raw:val, num: numMatch?parseFloat(numMatch[0]):null };
+      }
+    });
+  });
+  // 库存状态
+  let inventoryStatus = '未知';
+  let inventoryKey = null;
+  for (const k of Object.keys(allKVs)) { if (k.includes('库存')) { inventoryKey = k; break; } }
+  if (inventoryKey && allKVs[inventoryKey].num !== null) {
+    const cur = allKVs[inventoryKey].num;
+    let prev = null;
+    for (let i = 3; i < relevantRecords.length; i++) {
+      (relevantRecords[i].content||'').split('；').filter(x => x.trim()).forEach(p => {
+        const idx = p.indexOf(':');
+        if (idx > 0 && p.slice(0,idx).trim() === inventoryKey) {
+          const nm = p.slice(idx+1).trim().match(/-?[\d.]+/);
+          if (nm) prev = parseFloat(nm[0]);
+        }
+      });
+      if (prev !== null) break;
+    }
+    if (prev !== null) {
+      const pct = prev !== 0 ? Math.abs((cur-prev)/prev) : 0;
+      if (pct < 0.01) inventoryStatus = '➡️持平';
+      else if (cur > prev) inventoryStatus = '⬆️累库';
+      else inventoryStatus = '⬇️去库';
+    } else {
+      const rl = (allKVs[inventoryKey].raw||'').toLowerCase();
+      if (rl.includes('降')||rl.includes('减')||rl.includes('去')) inventoryStatus = '⬇️去库';
+      else if (rl.includes('增')||rl.includes('升')||rl.includes('累')) inventoryStatus = '⬆️累库';
+      else inventoryStatus = '➡️持平';
+    }
+  }
+  // 供需格局
+  let supplyDemand = '未知';
+  const klKey = Object.keys(allKVs).find(k => k.includes('开工率'));
+  const scKey = Object.keys(allKVs).find(k => k.includes('周产量')||k.includes('产量'));
+  const xqKey = Object.keys(allKVs).find(k => k.includes('下游需求')||k.includes('需求'));
+  const supply = scKey ? allKVs[scKey].num : null;
+  const demand = xqKey ? allKVs[xqKey].num : null;
+  const capRate = klKey ? allKVs[klKey].num : null;
+  if (supply !== null && demand !== null) {
+    const diff = supply - demand;
+    const ratio = demand !== 0 ? Math.abs(diff/demand) : 0;
+    if (ratio < 0.02) supplyDemand = '平衡';
+    else if (diff > 0) supplyDemand = '宽松';
+    else supplyDemand = '偏紧';
+  } else if (capRate !== null) {
+    if (capRate < 70) supplyDemand = '偏紧';
+    else if (capRate > 85) supplyDemand = '宽松';
+    else supplyDemand = '平衡';
+  }
+  // 核心逻辑
+  let parts = [];
+  if (inventoryStatus.includes('去库')) parts.push('库存去化');
+  else if (inventoryStatus.includes('累库')) parts.push('库存累积');
+  else if (inventoryStatus.includes('持平')) parts.push('库存持平');
+  if (supplyDemand !== '未知') parts.push('供需'+supplyDemand);
+  if (capRate !== null) parts.push('开工率'+(capRate<75?'偏低':capRate>85?'偏高':'适中'));
+  const coreLogic = parts.length ? parts.join('，') : '暂无足够数据生成摘要';
+  const refString = '【基本面】'+coreLogic;
+  return { variety, updateDate, inventoryStatus, supplyDemand, coreLogic, refString, recordCount:relevantRecords.length };
+}
+
+function renderFundSummaryCard(variety, targetDate, context) {
+  const summary = getFundSummary(variety, targetDate);
+  if (!summary) {
+    if (context === 'modal') {
+      return `<div class="fund-summary-card empty" id="fund-summary-card"><span>暂无「${variety}」基本面数据，<a href="javascript:void(0)" onclick="switchTab('fundamentals');closeModal();">前往录入</a></span></div>`;
+    }
+    return '';
+  }
+  const invColor = summary.inventoryStatus.includes('去库')?'var(--green)':summary.inventoryStatus.includes('累库')?'var(--red)':'var(--text3)';
+  const sdColor = summary.supplyDemand==='偏紧'?'var(--green)':summary.supplyDemand==='宽松'?'var(--red)':'var(--text3)';
+  let html = `<div class="fund-summary-card" id="fund-summary-card">
+    <div class="fund-summary-header"><span>📊 ${variety}基本面摘要</span><span>更新: ${summary.updateDate}</span></div>
+    <div class="fund-summary-rows">
+      <div class="fund-summary-row"><span class="fs-label">库存状态:</span><span class="fs-value" style="color:${invColor}">${summary.inventoryStatus}</span></div>
+      <div class="fund-summary-row"><span class="fs-label">供需格局:</span><span class="fs-value" style="color:${sdColor}">${summary.supplyDemand}</span></div>
+      <div class="fund-summary-row"><span class="fs-label">核心逻辑:</span><span class="fs-value">${summary.coreLogic}</span></div>
+    </div>`;
+  if (context === 'modal') {
+    html += `<div class="fund-summary-actions">
+      <button class="btn btn-sm" onclick="quoteFundToNote()">引用到备注</button>
+      <button class="btn btn-sm" onclick="jumpToFundPage('${variety}')">查看完整档案</button>
+    </div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function quoteFundToNote() {
+  const varietyEl = document.getElementById('modal-variety');
+  if (!varietyEl) return;
+  const summary = getFundSummary(varietyEl.value, null);
+  if (!summary) { alert('暂无该品种基本面数据'); return; }
+  const ta = document.getElementById('modal-mindset');
+  if (ta) {
+    if (ta.value && !ta.value.endsWith('\n')) ta.value += '\n';
+    ta.value += summary.refString;
+    ta.focus();
+    ta.scrollIntoView({behavior:'smooth',block:'center'});
+  }
+}
+
+function jumpToFundPage(variety) {
+  closeModal();
+  window._fundFilterVariety = variety;
+  switchTab('fundamentals');
+}
+
 // ===== 模态框（DOM API 方式，兼容 Safari） =====
 function showModal(type, editId) {
   const overlay = document.getElementById('modal-overlay');
@@ -1613,6 +2128,24 @@ function showModal(type, editId) {
     }
     content.appendChild(fg);
   });
+
+  // ===== 基本面摘要卡片（仅交易记录表单） =====
+  if (type === 'tradingLog') {
+    const fundContainer = document.createElement('div');
+    fundContainer.id = 'fund-card-container';
+    content.appendChild(fundContainer);
+    const varietyEl = document.getElementById('modal-variety');
+    const curVariety = varietyEl ? varietyEl.value : '甲醇';
+    const td = existing ? (existing.date || null) : null;
+    fundContainer.innerHTML = renderFundSummaryCard(curVariety, td, 'modal');
+    if (varietyEl) {
+      varietyEl.addEventListener('change', function() {
+        const nv = this.value;
+        const d = existing ? (existing.date || null) : null;
+        fundContainer.innerHTML = renderFundSummaryCard(nv, d, 'modal');
+      });
+    }
+  }
 
   // 按钮区
   const actions = document.createElement('div');
